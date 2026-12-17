@@ -1,0 +1,51 @@
+#pragma once
+
+#include <SDL2/SDL.h>
+#include <cstdint>
+#include <atomic>
+
+namespace Pulse
+{
+    class MusicPlayer
+    {
+    public:
+        MusicPlayer();
+        ~MusicPlayer();
+
+        MusicPlayer(const MusicPlayer&) = delete;
+        MusicPlayer& operator=(const MusicPlayer&) = delete;
+
+        bool Initialize();
+        bool LoadWav(const char* path);
+
+        void Play();
+        void Pause();
+        void Stop();
+        void Shutdown();
+
+        bool IsPlaying() const;
+
+        double GetPositionSeconds() const;
+        double GetDurationSeconds() const;
+
+    private:
+        static void AudioCallback(
+            void* userdata,
+            Uint8* stream,
+            int length
+        );
+
+        void ClearTrack();
+
+        SDL_AudioDeviceID device_;
+
+        Uint8* audioBuffer_;
+        Uint32 audioLength_;
+        std::atomic<Uint32> audioPosition_;
+
+        SDL_AudioSpec obtainedSpec_;
+
+        bool initialized_;
+        std::atomic<bool> playing_;
+    };
+}
