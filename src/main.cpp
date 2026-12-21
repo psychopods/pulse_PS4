@@ -814,7 +814,7 @@ namespace Pulse
         );
 
         textRenderer.DrawText(
-            "Browse and play WAV or MP3 music from your device.", 790, 390,
+            "Browse and play WAV, MP3, or M4A music from your device.", 790, 390,
             FontRole::Body, 17,
             SDL_Color{175, 177, 192, 255}
         );
@@ -876,7 +876,7 @@ namespace Pulse
         else if (tracks->empty())
         {
             textRenderer.DrawText(
-                "No WAV or MP3 files found. Add music to your Music folder.",
+                "No supported audio files found. Add music to your Music folder.",
                 350, 700, FontRole::Body, 15,
                 SDL_Color{135, 137, 155, 255}
             );
@@ -897,7 +897,7 @@ namespace Pulse
             );
 
             textRenderer.DrawText(
-                "Select a WAV or MP3 track and press Enter or click to play.",
+                "Select a WAV, MP3, or M4A track and press Enter or click to play.",
                 350, 125,
                 FontRole::Body, 17,
                 SDL_Color{135, 137, 155, 255}
@@ -927,7 +927,7 @@ namespace Pulse
             else if (tracks->empty())
             {
                 textRenderer.DrawText(
-                    "No WAV or MP3 files found. Place music in your Music folder.",
+                    "No supported audio files found. Place music in your Music folder.",
                     350, 225, FontRole::Body, 18,
                     SDL_Color{135, 137, 155, 255}
                 );
@@ -1340,6 +1340,7 @@ int main(int argc, char* argv[])
 #else
     (void)argc;
     (void)argv;
+    musicRoots.push_back("/app0/assets/audio");
 #endif
 
     if (!Pulse::Initialize(musicRoots))

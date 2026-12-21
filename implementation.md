@@ -6,7 +6,7 @@
 **Development host:** Fedora Linux\
 **Toolchain:** OpenOrbis PS4 Toolchain\
 **Status:** Active implementation. The SDL2 interface, initial
-navigation, WAV/MP3 playback, Fedora desktop music discovery/selection,
+navigation, WAV/MP3/M4A playback, Fedora desktop music discovery/selection,
 and local cover-art matching/caching are implemented. Desktop builds and
 the OpenOrbis build have compiled; actual PS4 audio and controller
 behavior still require hardware testing.
@@ -600,13 +600,15 @@ concrete need.
 
 ## 8. Audio engine implementation
 
-### WAV and MP3 playback
+### WAV, MP3, and M4A playback
 
 The WAV playback path has been implemented using SDL2 audio and verified
 in the Fedora desktop preview. MP3 decoding uses the bundled minimp3
-decoder and outputs PCM through the existing SDL2 audio path. The
-OpenOrbis target compiles, but audio behavior and MP3 decoding still need
-verification on PS4 hardware.
+decoder. Desktop M4A decoding uses the `ffmpeg` executable; the PS4 path
+uses the native AvPlayer module to demux and decode AAC-LC. Decoded PCM is
+played through SDL2 on desktop and a bounded SDL audio queue on PS4. Desktop
+playback has been tested; all PS4 audio formats still need hardware
+verification.
 
 The proposed module paths are:
 
@@ -632,6 +634,7 @@ namespace Pulse
         bool Initialize();
         bool LoadWav(const char* path);
         bool LoadMp3(const char* path);
+        bool LoadM4a(const char* path);
         bool LoadAudio(const char* path);
 
         void Play();
@@ -647,18 +650,18 @@ namespace Pulse
 }
 ```
 
-The initial implementation may have been added in the previous
-development session, but it has **not yet been confirmed by a successful
-build or runtime test**. The coding agent must inspect it, correct it,
-and verify it. Do not assume it is complete.
+The current implementation builds for desktop and OpenOrbis. Desktop WAV,
+MP3, and M4A decoding and playback-position updates have been smoke-tested.
+PS4 audio output and native AvPlayer behavior still require hardware testing.
 
 ### Audio engine requirements
 
 1.  Initialize SDL audio safely.
 2.  Open an SDL audio device using a well-defined desired/obtained audio
     specification.
-3.  Load WAV files using SDL's WAV loader and MP3 files with the bundled
-    minimp3 decoder.
+3.  Load WAV files using SDL's WAV loader, MP3 files with the bundled
+    minimp3 decoder, and M4A files through FFmpeg on desktop or AvPlayer
+    on PS4.
 4.  Convert source PCM to the device's obtained format when required.
 5.  Maintain clear ownership of the PCM buffer.
 6.  Play, pause, stop, resume, and restart a completed track.
@@ -746,7 +749,7 @@ Keep queue policy separate from low-level PCM output.
 
 ## 9. Music library and file discovery
 
-Desktop WAV/MP3 discovery and track selection are implemented in
+Desktop WAV/MP3/M4A discovery and track selection are implemented in
 `MusicLibrary`. Discovery runs on a worker thread and scans the bundled
 audio directory, the user's `~/Music` directory, and optional directories
 provided at launch. This does not yet implement PS4 library or USB
@@ -830,7 +833,7 @@ Extract, when available:
 -   Duration.
 -   Embedded artwork.
 
-Do not make metadata parsing a prerequisite for WAV or MP3 playback. For
+Do not make metadata parsing a prerequisite for WAV, MP3, or M4A playback. For
 files without metadata, use a sensible filename-derived title and an
 "Unknown Artist" fallback.
 
@@ -1115,7 +1118,7 @@ engine.
 ### Milestone 4 --- Library discovery
 
 -   Scan supported music locations.
--   Identify supported WAV and MP3 files.
+-   Identify supported WAV, MP3, and M4A files.
 -   Populate real track list.
 -   Show scan status and empty state.
 -   Handle unreadable files and removable storage.
@@ -1153,9 +1156,11 @@ crash the app.
 
 ### Milestone 8 --- Additional audio formats
 
--   MP3 decoding is integrated through minimp3; OpenOrbis compilation
-    succeeds, but PS4 runtime playback still needs testing.
--   FLAC/AAC support needs a separately verified compatible decoder.
+-   MP3 decoding is integrated through minimp3; PS4 runtime playback still
+    needs testing.
+-   M4A/AAC-LC uses FFmpeg on desktop and AvPlayer on PS4; PS4 runtime
+    playback still needs testing.
+-   FLAC support needs a separately verified compatible decoder.
 -   Test malformed and unsupported files.
 
 **Acceptance:** verified format playback on PS4. Do not claim support

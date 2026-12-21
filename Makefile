@@ -31,7 +31,7 @@ ASSETS      := $(wildcard assets/**/*)
 LIBMODULES  := $(wildcard sce_module/*)
 
 # Libraries
-LIBS        := -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceFreeType -lSDL2 -lSDL2_image
+LIBS        := -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceAvPlayer -lSceFreeType -lSDL2 -lSDL2_image
 
 # Compiler flags
 TARGET      := --target=x86_64-pc-freebsd12-elf

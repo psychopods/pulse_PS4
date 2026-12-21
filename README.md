@@ -9,22 +9,25 @@ for development on Linux.
 - SDL2-based application window and software renderer
 - Controller and keyboard navigation
 - Bebas Neue and DejaVu Sans font rendering with FreeType
-- SDL2 audio playback from WAV and MP3 files
-- Desktop local WAV/MP3 discovery and selectable library tracks
+- SDL2 audio playback from WAV, MP3, and M4A files
+- Local music discovery and selectable library tracks
 - Matching local cover art cached under `assets/images/cache/`
 - Play, pause, resume, stop, previous, and next controls
 - Playback position and duration tracking
 - Desktop preview scaled to a 1920x1080 logical display
 
 The desktop preview scans `assets/audio/`, `~/Music/`, and any additional
-directories passed on the command line. WAV and MP3 are currently
-supported; FLAC, AAC, playlists, and online artwork lookup are not
-implemented yet. MP3 decoding uses the bundled minimp3 decoder. Cover art
-is matched by track filename or common folder names such as `cover.png`,
+directories passed on the command line. WAV, MP3, and AAC-LC audio in M4A
+containers are supported; FLAC, standalone AAC streams, playlists, and
+online artwork lookup are not implemented yet. MP3 decoding uses the
+bundled minimp3 decoder. Desktop M4A decoding requires the `ffmpeg`
+executable in `PATH`; PS4 M4A decoding uses the native AvPlayer module.
+Cover art is matched by track filename or common folder names such as
+`cover.png`,
 cached locally, and displayed for the playing track. Online artwork lookup
-and PS4 library/artwork caching are not
-implemented yet. The PS4 build includes MP3 decoding, but its library still
-registers only the bundled test WAV and MP3 playback needs hardware testing.
+and PS4 library/artwork caching are not implemented yet. The PS4 library
+scans packaged audio files, but all PS4 audio playback still needs hardware
+testing.
 For local matching, place `Song.png` (or `.jpg`, `.jpeg`, `.webp`, or
 `.bmp`) beside `Song.wav`, or use a folder image named `cover`, `folder`,
 `front`, or `album`. Exact track-name images in `assets/images/` are also
@@ -41,7 +44,8 @@ matched. The desktop scan copies matches into the ignored
 
 ### Linux desktop preview
 
-Install the SDL2 and FreeType development packages. For Fedora:
+Install the SDL2 and FreeType development packages, and make sure `ffmpeg`
+is available in `PATH` for M4A playback. For Fedora:
 
 ```bash
 sudo dnf install gcc-c++ make SDL2-devel SDL2_image-devel freetype-devel pkgconf-pkg-config
@@ -140,7 +144,7 @@ include/
 src/
   main.cpp     Application entry point and render loop
   audio/       Audio playback implementation
-  library/     WAV/MP3 discovery implementation
+  library/     WAV/MP3/M4A discovery implementation
   ui/          UI implementation
 third_party/
   minimp3/     Bundled CC0 MP3 decoder

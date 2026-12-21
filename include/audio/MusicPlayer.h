@@ -4,6 +4,12 @@
 #include <cstdint>
 #include <atomic>
 
+#ifndef PULSE_DESKTOP
+#include "audio/AvPlayerCompatibility.h"
+#include <mutex>
+#include <thread>
+#endif
+
 namespace Pulse
 {
     class MusicPlayer
@@ -18,6 +24,7 @@ namespace Pulse
         bool Initialize();
         bool LoadWav(const char* path);
         bool LoadMp3(const char* path);
+        bool LoadM4a(const char* path);
         bool LoadAudio(const char* path);
 
         void Play();
@@ -43,6 +50,20 @@ namespace Pulse
             const Uint8* sourceBuffer,
             Uint32 sourceLength
         );
+
+#ifndef PULSE_DESKTOP
+        void M4aDecodeWorker();
+
+        PulseAvPlayerHandle m4aPlayer_;
+        std::thread m4aDecoderThread_;
+        std::mutex m4aApiMutex_;
+        std::atomic<bool> m4aWorkerRunning_;
+        std::atomic<bool> m4aDecodeFinished_;
+        std::atomic<bool> m4aStarted_;
+        std::atomic<uint64_t> m4aTotalQueuedBytes_;
+        double m4aDurationSeconds_;
+        SDL_AudioSpec m4aSourceSpec_;
+#endif
 
         SDL_AudioDeviceID device_;
 

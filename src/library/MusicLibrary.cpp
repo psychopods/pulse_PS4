@@ -11,16 +11,14 @@
 #ifdef PULSE_DESKTOP
 #include <filesystem>
 #else
-#include "audio/MusicPlayer.h"
+#include <dirent.h>
+#include <sys/stat.h>
 #endif
 
 namespace Pulse
 {
     namespace
     {
-#ifdef PULSE_DESKTOP
-        namespace fs = std::filesystem;
-
         std::string Lowercase(std::string value)
         {
             std::transform(
@@ -34,6 +32,9 @@ namespace Pulse
             );
             return value;
         }
+
+#ifdef PULSE_DESKTOP
+        namespace fs = std::filesystem;
 
         bool IsArtworkFile(const fs::path& path)
         {
@@ -257,6 +258,91 @@ namespace Pulse
 
             return artwork.empty() ? std::string() : CacheArtwork(artwork);
         }
+#else
+        void ScanPackagedDirectory(
+            const std::string& path,
+            int depth,
+            std::vector<Track>& tracks,
+            std::set<std::string>& seenPaths
+        )
+        {
+            constexpr std::size_t MAX_TRACKS = 2000;
+            constexpr int MAX_DEPTH = 6;
+
+            if (depth > MAX_DEPTH || tracks.size() >= MAX_TRACKS)
+                return;
+
+            DIR* directory = opendir(path.c_str());
+            if (!directory)
+            {
+                std::printf(
+                    "Pulse Library: Could not open directory: %s\n",
+                    path.c_str()
+                );
+                return;
+            }
+
+            while (dirent* entry = readdir(directory))
+            {
+                if (tracks.size() >= MAX_TRACKS)
+                    break;
+
+                const std::string name(entry->d_name);
+                if (name == "." || name == "..")
+                    continue;
+
+                const std::string entryPath = path + "/" + name;
+                struct stat entryInfo{};
+                if (lstat(entryPath.c_str(), &entryInfo) != 0)
+                    continue;
+
+                if (S_ISDIR(entryInfo.st_mode))
+                {
+                    ScanPackagedDirectory(
+                        entryPath,
+                        depth + 1,
+                        tracks,
+                        seenPaths
+                    );
+                    continue;
+                }
+
+                if (!S_ISREG(entryInfo.st_mode))
+                    continue;
+
+                const std::size_t extensionOffset = name.find_last_of('.');
+                if (extensionOffset == std::string::npos)
+                    continue;
+
+                const std::string extension =
+                    Lowercase(name.substr(extensionOffset));
+                if (extension != ".wav" && extension != ".mp3" &&
+                    extension != ".m4a")
+                {
+                    continue;
+                }
+
+                if (seenPaths.insert(entryPath).second)
+                {
+                    tracks.push_back({
+                        entryPath,
+                        name.substr(0, extensionOffset),
+                        ""
+                    });
+                }
+
+                if (tracks.size() >= MAX_TRACKS)
+                {
+                    std::printf(
+                        "Pulse Library: Track limit reached (%zu).\n",
+                        MAX_TRACKS
+                    );
+                    break;
+                }
+            }
+
+            closedir(directory);
+        }
 #endif
     }
 
@@ -290,18 +376,29 @@ namespace Pulse
         }
 #else
         (void)roots;
-        std::vector<Track> bundledTracks{
+        std::vector<Track> bundledTracks;
+        std::set<std::string> seenPaths;
+        for (const std::string& root : roots)
+            ScanPackagedDirectory(root, 0, bundledTracks, seenPaths);
+
+        std::sort(
+            bundledTracks.begin(),
+            bundledTracks.end(),
+            [](const Track& left, const Track& right)
             {
-                "/app0/assets/audio/test.wav",
-                "Test Tone",
-                ""
+                return Lowercase(left.title) < Lowercase(right.title);
             }
-        };
+        );
+
         std::atomic_store(
             &tracks_,
             std::make_shared<const std::vector<Track>>(
                 std::move(bundledTracks)
             )
+        );
+        std::printf(
+            "Pulse Library: Found %zu audio track(s).\n",
+            GetTracks()->size()
         );
         scanning_.store(false);
 #endif
@@ -389,7 +486,8 @@ namespace Pulse
 
                     const std::string extension =
                         Lowercase(path.extension().string());
-                    if (extension == ".wav" || extension == ".mp3")
+                    if (extension == ".wav" || extension == ".mp3" ||
+                        extension == ".m4a")
                     {
                         std::error_code canonicalError;
                         const fs::path canonicalPath =
