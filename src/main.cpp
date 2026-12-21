@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
 #include "ui/FontManager.h"
 #include "ui/TextRenderer.h"
 #include "ui/Navigation.h"
@@ -26,11 +27,13 @@ namespace Pulse
     constexpr int WINDOW_HEIGHT = 720;
     constexpr const char* DISPLAY_FONT_PATH = "assets/fonts/Bebas-Regular.ttf";
     constexpr const char* BODY_FONT_PATH = "assets/fonts/DejaVuSans.ttf";
+    constexpr const char* ICON_ASSET_DIR = "assets/icons/";
 #else
     constexpr int WINDOW_WIDTH  = SCREEN_WIDTH;
     constexpr int WINDOW_HEIGHT = SCREEN_HEIGHT;
     constexpr const char* DISPLAY_FONT_PATH = "/app0/assets/fonts/Bebas-Regular.ttf";
     constexpr const char* BODY_FONT_PATH = "/app0/assets/fonts/DejaVuSans.ttf";
+    constexpr const char* ICON_ASSET_DIR = "/app0/assets/icons/";
 #endif
 
     struct Color
@@ -50,6 +53,22 @@ namespace Pulse
 
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
+
+    struct IconSet
+    {
+        SDL_Texture* library = nullptr;
+        SDL_Texture* playlist = nullptr;
+        SDL_Texture* favorite = nullptr;
+        SDL_Texture* lateNight = nullptr;
+        SDL_Texture* discover = nullptr;
+        SDL_Texture* previous = nullptr;
+        SDL_Texture* play = nullptr;
+        SDL_Texture* pause = nullptr;
+        SDL_Texture* next = nullptr;
+    };
+
+    IconSet icons;
+    bool imageInitCalled = false;
 
     FontManager fontManager;
     TextRenderer textRenderer;
@@ -90,6 +109,130 @@ namespace Pulse
     {
         SetColor(color);
         SDL_RenderDrawLine(renderer, x1, y1, x2, y2);
+    }
+
+    SDL_Texture* LoadIcon(const char* filename)
+    {
+        const std::string path = std::string(ICON_ASSET_DIR) + filename;
+        SDL_Surface* source = IMG_Load(path.c_str());
+        if (!source)
+        {
+            std::printf(
+                "Pulse: Could not load icon %s: %s\n",
+                path.c_str(),
+                IMG_GetError()
+            );
+            return nullptr;
+        }
+
+        SDL_Surface* rgba = SDL_ConvertSurfaceFormat(
+            source,
+            SDL_PIXELFORMAT_RGBA32,
+            0
+        );
+        SDL_FreeSurface(source);
+
+        if (!rgba)
+        {
+            std::printf(
+                "Pulse: Could not convert icon %s: %s\n",
+                path.c_str(),
+                SDL_GetError()
+            );
+            return nullptr;
+        }
+
+        if (SDL_LockSurface(rgba) != 0)
+        {
+            std::printf(
+                "Pulse: Could not lock icon %s: %s\n",
+                path.c_str(),
+                SDL_GetError()
+            );
+            SDL_FreeSurface(rgba);
+            return nullptr;
+        }
+
+        for (int y = 0; y < rgba->h; ++y)
+        {
+            Uint32* row = reinterpret_cast<Uint32*>(
+                static_cast<Uint8*>(rgba->pixels) + y * rgba->pitch
+            );
+            for (int x = 0; x < rgba->w; ++x)
+            {
+                Uint8 red, green, blue, alpha;
+                SDL_GetRGBA(row[x], rgba->format, &red, &green, &blue, &alpha);
+                row[x] = SDL_MapRGBA(
+                    rgba->format, 255, 255, 255, alpha
+                );
+            }
+        }
+        SDL_UnlockSurface(rgba);
+
+        SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, rgba);
+        SDL_FreeSurface(rgba);
+
+        if (!texture)
+        {
+            std::printf(
+                "Pulse: Could not create icon texture %s: %s\n",
+                path.c_str(),
+                SDL_GetError()
+            );
+            return nullptr;
+        }
+
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+        return texture;
+    }
+
+    void LoadIcons()
+    {
+        icons.library = LoadIcon("icons8-music-library-48.png");
+        icons.playlist = LoadIcon("icons8-playlist-48.png");
+        icons.favorite = LoadIcon("icons8-favourite-48.png");
+        icons.lateNight = LoadIcon("icons8-late-night-48.png");
+        icons.discover = LoadIcon("icons8-discover-48.png");
+        icons.previous = LoadIcon("icons8-previous-48.png");
+        icons.play = LoadIcon("icons8-play-48.png");
+        icons.pause = LoadIcon("icons8-pause-48.png");
+        icons.next = LoadIcon("icons8-next-48.png");
+    }
+
+    void DrawIcon(
+        SDL_Texture* texture,
+        int x,
+        int y,
+        int width,
+        int height,
+        Color tint
+    )
+    {
+        if (!texture)
+            return;
+
+        SDL_SetTextureColorMod(texture, tint.r, tint.g, tint.b);
+        SDL_SetTextureAlphaMod(texture, tint.a);
+        SDL_Rect destination = { x, y, width, height };
+        SDL_RenderCopy(renderer, texture, nullptr, &destination);
+    }
+
+    void DestroyIcons()
+    {
+        SDL_Texture** textures[] = {
+            &icons.library, &icons.playlist, &icons.favorite,
+            &icons.lateNight, &icons.discover, &icons.previous,
+            &icons.play, &icons.pause, &icons.next
+        };
+
+        for (SDL_Texture** texture : textures)
+        {
+            if (*texture)
+            {
+                SDL_DestroyTexture(*texture);
+                *texture = nullptr;
+            }
+        }
     }
 
     void FillTriangle(
@@ -331,6 +474,17 @@ namespace Pulse
         }
 #endif
 
+        const int imageFlags = IMG_Init(IMG_INIT_PNG);
+        imageInitCalled = true;
+        if ((imageFlags & IMG_INIT_PNG) != IMG_INIT_PNG)
+        {
+            std::printf(
+                "Pulse: SDL2_image PNG support unavailable: %s\n",
+                IMG_GetError()
+            );
+        }
+        LoadIcons();
+
         navigation.Initialize();
 
         if (!fontManager.Initialize(
@@ -453,8 +607,17 @@ namespace Pulse
 
         const int selected = navigation.GetSelectedIndex();
         DrawHomeIcon(48, 185, selected == 0 ? PURPLE : MUTED);
-        DrawLibraryIcon(48, 262, selected == 1 ? PURPLE : MUTED);
-        DrawPlaylistIcon(48, 339, selected == 2 ? PURPLE : MUTED);
+        if (icons.library)
+            DrawIcon(icons.library, 48, 262, 24, 24,
+                     selected == 1 ? PURPLE : MUTED);
+        else
+            DrawLibraryIcon(48, 262, selected == 1 ? PURPLE : MUTED);
+
+        if (icons.playlist)
+            DrawIcon(icons.playlist, 48, 339, 24, 24,
+                     selected == 2 ? PURPLE : MUTED);
+        else
+            DrawPlaylistIcon(48, 339, selected == 2 ? PURPLE : MUTED);
 
         textRenderer.DrawText(
             "Home", 90, 184, FontRole::Body, 19,
@@ -475,9 +638,18 @@ namespace Pulse
         DrawLine(35, 430, 265, 430, TRACK);
 
         // Playlist entries
-        DrawStarIcon(46, 476, PURPLE);
-        DrawMoonIcon(46, 528, PURPLE);
-        DrawSparkleIcon(46, 580, PURPLE);
+        if (icons.favorite)
+            DrawIcon(icons.favorite, 46, 476, 24, 24, PURPLE);
+        else
+            DrawStarIcon(46, 476, PURPLE);
+        if (icons.lateNight)
+            DrawIcon(icons.lateNight, 46, 528, 24, 24, PURPLE);
+        else
+            DrawMoonIcon(46, 528, PURPLE);
+        if (icons.discover)
+            DrawIcon(icons.discover, 46, 580, 24, 24, PURPLE);
+        else
+            DrawSparkleIcon(46, 580, PURPLE);
 
         textRenderer.DrawText(
             "YOUR COLLECTION", 42, 448, FontRole::Body, 11,
@@ -768,10 +940,24 @@ namespace Pulse
         );
 
         // Previous / Play / Next controls
-        FillTriangle(858, 994, 871, 982, 871, 1006, MUTED);
-        FillRect(874, 982, 4, 24, MUTED);
+        if (icons.previous)
+            DrawIcon(icons.previous, 850, 978, 32, 32, MUTED);
+        else
+        {
+            FillTriangle(858, 994, 871, 982, 871, 1006, MUTED);
+            FillRect(874, 982, 4, 24, MUTED);
+        }
+
         FillRect(930, 966, 58, 58, PURPLE);
-        if (isPlaying)
+        if (isPlaying && icons.pause)
+        {
+            DrawIcon(icons.pause, 940, 976, 38, 38, WHITE);
+        }
+        else if (!isPlaying && icons.play)
+        {
+            DrawIcon(icons.play, 940, 976, 38, 38, WHITE);
+        }
+        else if (isPlaying)
         {
             FillRect(948, 980, 8, 30, WHITE);
             FillRect(963, 980, 8, 30, WHITE);
@@ -780,8 +966,13 @@ namespace Pulse
         {
             FillTriangle(950, 980, 950, 1010, 976, 995, WHITE);
         }
-        FillRect(1037, 982, 4, 24, MUTED);
-        FillTriangle(1045, 982, 1045, 1006, 1058, 994, MUTED);
+        if (icons.next)
+            DrawIcon(icons.next, 1031, 978, 32, 32, MUTED);
+        else
+        {
+            FillRect(1037, 982, 4, 24, MUTED);
+            FillTriangle(1045, 982, 1045, 1006, 1058, 994, MUTED);
+        }
 
         // Progress bar
         FillRect(580, 1050, 760, 8, TRACK);
@@ -845,6 +1036,13 @@ namespace Pulse
         navigation.Shutdown();
         textRenderer.Shutdown();
         fontManager.Shutdown();
+        DestroyIcons();
+
+        if (imageInitCalled)
+        {
+            IMG_Quit();
+            imageInitCalled = false;
+        }
 
         if (renderer)
         {

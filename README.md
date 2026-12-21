@@ -121,6 +121,7 @@ is button 1.
 assets/
   audio/       Test and application audio
   fonts/       Bebas and DejaVu font files
+  icons/       Transparent PNG navigation and playback icons
   images/      Image assets
 include/
   audio/       MusicPlayer API
@@ -140,11 +141,12 @@ implementation.md
 ## PS4 asset paths
 
 Desktop builds resolve assets relative to the project root. The PS4 build
-uses `/app0` paths for fonts and the test WAV:
+uses `/app0` paths for fonts, icons, and the test WAV:
 
 ```text
 /app0/assets/fonts/Bebas-Regular.ttf
 /app0/assets/fonts/DejaVuSans.ttf
+/app0/assets/icons/
 /app0/assets/audio/test.wav
 ```
 

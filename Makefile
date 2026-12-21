@@ -66,8 +66,8 @@ DESKTOP_CC       ?= cc
 DESKTOP_CXX      ?= c++
 DESKTOP_CFLAGS   ?= -O2
 DESKTOP_CXXFLAGS ?= -O2 -std=c++17
-DESKTOP_CPPFLAGS := -DPULSE_DESKTOP -Iinclude $(shell pkg-config --cflags sdl2 freetype2)
-DESKTOP_LDLIBS   := $(shell pkg-config --libs sdl2 freetype2)
+DESKTOP_CPPFLAGS := -DPULSE_DESKTOP -Iinclude $(shell pkg-config --cflags sdl2 SDL2_image freetype2)
+DESKTOP_LDLIBS   := $(shell pkg-config --libs sdl2 SDL2_image freetype2)
 DESKTOP_OBJS     := $(patsubst $(PROJDIR)/%.c,$(DESKTOP_INTDIR)/%.o,$(CFILES)) \
                     $(patsubst $(PROJDIR)/%.cpp,$(DESKTOP_INTDIR)/%.o,$(CPPFILES))
 
