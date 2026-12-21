@@ -23,13 +23,12 @@ namespace Pulse
         bool Initialize();
         void Shutdown();
 
+        int HandleEvent(SDL_Event* event);
+        void SetActiveScreen(Screen screen);
         int GetSelectedIndex() const;
         Screen GetActiveScreen() const;
 
     private:
-        static int SDLEventWatcher(void* userdata, SDL_Event* event);
-        int HandleEvent(SDL_Event* event);
-
         void MoveSelection(int direction);
         void ActivateSelection();
         void GoHome();

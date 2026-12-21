@@ -5,10 +5,10 @@
 **Target:** PS4 (x86-64, Orbis/FreeBSD-based runtime)\
 **Development host:** Fedora Linux\
 **Toolchain:** OpenOrbis PS4 Toolchain\
-**Status:** Active implementation; rendering, typography, and initial
-navigation have compiled successfully. Audio engine implementation is
-the next milestone and must be verified in the actual repository before
-being treated as complete.
+**Status:** Active implementation. The SDL2 interface, initial
+navigation, WAV playback, and Fedora desktop WAV discovery/selection are
+implemented. Desktop builds and the OpenOrbis build have compiled; actual
+PS4 audio and controller behavior still require hardware testing.
 
 ------------------------------------------------------------------------
 
@@ -599,9 +599,11 @@ concrete need.
 
 ## 8. Audio engine implementation
 
-### Immediate next milestone
+### WAV playback milestone
 
-Implement and validate a reliable WAV playback path using SDL2 audio.
+The WAV playback path has been implemented using SDL2 audio and verified
+in the Fedora desktop preview. The OpenOrbis target compiles, but its
+audio-device behavior still needs verification on PS4 hardware.
 WAV is the first supported format to prove the audio pipeline; it is not
 the final format commitment.
 
@@ -740,7 +742,11 @@ Keep queue policy separate from low-level PCM output.
 
 ## 9. Music library and file discovery
 
-After basic playback is verified, implement library discovery.
+Desktop WAV discovery and track selection are implemented in
+`MusicLibrary`. Discovery runs on a worker thread and scans the bundled
+audio directory, the user's `~/Music` directory, and optional directories
+provided at launch. This does not yet implement PS4 library or USB
+discovery; that requires platform-specific storage roots and testing.
 
 ### Requirements
 

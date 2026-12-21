@@ -38,8 +38,6 @@ namespace Pulse
             }
         }
 
-        SDL_AddEventWatch(SDLEventWatcher, this);
-
         initialized_ = true;
         std::printf("Pulse: Navigation initialized.\n");
 
@@ -51,8 +49,6 @@ namespace Pulse
         if (!initialized_)
             return;
 
-        SDL_DelEventWatch(SDLEventWatcher, this);
-
         if (joystick_)
         {
             SDL_JoystickClose(joystick_);
@@ -60,20 +56,6 @@ namespace Pulse
         }
 
         initialized_ = false;
-    }
-
-    int Navigation::SDLEventWatcher(
-        void* userdata,
-        SDL_Event* event
-    )
-    {
-        Navigation* navigation =
-            static_cast<Navigation*>(userdata);
-
-        if (navigation)
-            return navigation->HandleEvent(event);
-
-        return 1;
     }
 
     int Navigation::HandleEvent(SDL_Event* event)
@@ -177,6 +159,12 @@ namespace Pulse
     int Navigation::GetSelectedIndex() const
     {
         return selectedIndex_;
+    }
+
+    void Navigation::SetActiveScreen(Screen screen)
+    {
+        activeScreen_ = screen;
+        selectedIndex_ = static_cast<int>(screen);
     }
 
     Screen Navigation::GetActiveScreen() const

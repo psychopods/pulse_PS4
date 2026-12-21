@@ -10,13 +10,16 @@ for development on Linux.
 - Controller and keyboard navigation
 - Bebas Neue and DejaVu Sans font rendering with FreeType
 - SDL2 audio playback from WAV files
-- Play, pause, resume, and stop controls
+- Desktop local WAV discovery and selectable library tracks
+- Play, pause, resume, stop, previous, and next controls
 - Playback position and duration tracking
 - Desktop preview scaled to a 1920x1080 logical display
 
-The current desktop preview loads `assets/audio/test.wav`. The full
-library browsing and playlist experience described in `implementation.md`
-is still under development.
+The desktop preview scans `assets/audio/`, `~/Music/`, and any additional
+directories passed on the command line. WAV is currently the supported
+audio format; playlist management and compressed audio formats are not
+implemented yet. The PS4 build currently exposes the bundled test WAV;
+USB/library discovery still needs PS4-specific implementation and testing.
 
 ## Requirements
 
@@ -88,17 +91,23 @@ Package generation (`.pkg`) is not the primary development workflow.
 
 | Key | Action |
 | --- | --- |
-| Up / Down | Move between navigation entries |
-| Enter / Space | Activate the selected entry |
+| Up / Down | Move through tracks in Your Library; otherwise navigate |
+| Enter | Play selected track in Your Library |
+| 1 / 2 / 3 | Open Home / Your Library / Playlists |
 | Escape / Backspace | Return Home |
-| P | Play or pause the test WAV |
+| Space / P | Play or pause selected/current track |
 | S | Stop playback |
+| N / B | Play next / previous track |
+
+Use the mouse to open a screen, choose a track, or operate the player bar.
+Pass one or more additional music directories to `build/desktop/pulse` to
+scan them as well.
 
 ### PlayStation controller
 
 | Control | Action |
 | --- | --- |
-| D-pad Up / D-pad Down | Move between navigation entries |
+| D-pad Up / D-pad Down | Move through library tracks or navigation |
 | Left analog stick Up / Down | Move between navigation entries |
 | Cross | Activate the selected entry |
 | Circle | Return Home |
@@ -115,10 +124,12 @@ assets/
   images/      Image assets
 include/
   audio/       MusicPlayer API
+  library/     MusicLibrary API
   ui/          Font, text, and navigation APIs
 src/
   main.cpp     Application entry point and render loop
   audio/       Audio playback implementation
+  library/     WAV discovery implementation
   ui/          UI implementation
 build/         Generated desktop and PS4 build output
 Makefile       PS4 and desktop build definitions
