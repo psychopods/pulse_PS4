@@ -15,6 +15,7 @@ namespace Pulse
     {
         std::string path;
         std::string title;
+        std::string artworkPath;
     };
 
     class MusicLibrary

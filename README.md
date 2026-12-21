@@ -9,17 +9,27 @@ for development on Linux.
 - SDL2-based application window and software renderer
 - Controller and keyboard navigation
 - Bebas Neue and DejaVu Sans font rendering with FreeType
-- SDL2 audio playback from WAV files
-- Desktop local WAV discovery and selectable library tracks
+- SDL2 audio playback from WAV and MP3 files
+- Desktop local WAV/MP3 discovery and selectable library tracks
+- Matching local cover art cached under `assets/images/cache/`
 - Play, pause, resume, stop, previous, and next controls
 - Playback position and duration tracking
 - Desktop preview scaled to a 1920x1080 logical display
 
 The desktop preview scans `assets/audio/`, `~/Music/`, and any additional
-directories passed on the command line. WAV is currently the supported
-audio format; playlist management and compressed audio formats are not
-implemented yet. The PS4 build currently exposes the bundled test WAV;
-USB/library discovery still needs PS4-specific implementation and testing.
+directories passed on the command line. WAV and MP3 are currently
+supported; FLAC, AAC, playlists, and online artwork lookup are not
+implemented yet. MP3 decoding uses the bundled minimp3 decoder. Cover art
+is matched by track filename or common folder names such as `cover.png`,
+cached locally, and displayed for the playing track. Online artwork lookup
+and PS4 library/artwork caching are not
+implemented yet. The PS4 build includes MP3 decoding, but its library still
+registers only the bundled test WAV and MP3 playback needs hardware testing.
+For local matching, place `Song.png` (or `.jpg`, `.jpeg`, `.webp`, or
+`.bmp`) beside `Song.wav`, or use a folder image named `cover`, `folder`,
+`front`, or `album`. Exact track-name images in `assets/images/` are also
+matched. The desktop scan copies matches into the ignored
+`assets/images/cache/` directory.
 
 ## Requirements
 
@@ -34,13 +44,13 @@ USB/library discovery still needs PS4-specific implementation and testing.
 Install the SDL2 and FreeType development packages. For Fedora:
 
 ```bash
-sudo dnf install gcc-c++ make SDL2-devel freetype-devel pkgconf-pkg-config
+sudo dnf install gcc-c++ make SDL2-devel SDL2_image-devel freetype-devel pkgconf-pkg-config
 ```
 
 For Debian/Ubuntu:
 
 ```bash
-sudo apt install build-essential pkg-config libsdl2-dev libfreetype6-dev
+sudo apt install build-essential pkg-config libsdl2-dev libsdl2-image-dev libfreetype6-dev
 ```
 
 ## Build and run
@@ -122,7 +132,7 @@ assets/
   audio/       Test and application audio
   fonts/       Bebas and DejaVu font files
   icons/       Transparent PNG navigation and playback icons
-  images/      Image assets
+  images/      Cover art and runtime artwork cache
 include/
   audio/       MusicPlayer API
   library/     MusicLibrary API
@@ -130,8 +140,10 @@ include/
 src/
   main.cpp     Application entry point and render loop
   audio/       Audio playback implementation
-  library/     WAV discovery implementation
+  library/     WAV/MP3 discovery implementation
   ui/          UI implementation
+third_party/
+  minimp3/     Bundled CC0 MP3 decoder
 build/         Generated desktop and PS4 build output
 Makefile       PS4 and desktop build definitions
 implementation.md

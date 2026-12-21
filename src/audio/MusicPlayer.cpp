@@ -1,10 +1,17 @@
 #include "audio/MusicPlayer.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <limits>
 #include <new>
+#include <string>
+#include <vector>
+
+#define MINIMP3_NO_SIMD
+#define MINIMP3_IMPLEMENTATION
+#include "minimp3.h"
 
 namespace Pulse
 {
@@ -71,15 +78,253 @@ namespace Pulse
             return false;
         }
 
+        const bool loaded = LoadPcm(sourceSpec, sourceBuffer, sourceLength);
+        SDL_FreeWAV(sourceBuffer);
+        if (loaded)
+        {
+            std::printf(
+                "Pulse Audio: Loaded %s (%.2f seconds)\n",
+                path,
+                GetDurationSeconds()
+            );
+        }
+        return loaded;
+    }
+
+    bool MusicPlayer::LoadMp3(const char* path)
+    {
+        if (!initialized_ || !path)
+            return false;
+
+        Stop();
+
+        SDL_RWops* source = SDL_RWFromFile(path, "rb");
+        if (!source)
+        {
+            std::printf(
+                "Pulse Audio: Could not open MP3: %s\n",
+                SDL_GetError()
+            );
+            return false;
+        }
+
+        constexpr Sint64 MAX_MP3_FILE_BYTES = 64 * 1024 * 1024;
+        const Sint64 encodedLength = SDL_RWsize(source);
+        if (encodedLength <= 0 || encodedLength > MAX_MP3_FILE_BYTES ||
+            encodedLength > std::numeric_limits<int>::max())
+        {
+            std::printf("Pulse Audio: MP3 size is unsupported.\n");
+            SDL_RWclose(source);
+            return false;
+        }
+
+        size_t encodedSize = 0;
+        Uint8* encoded = static_cast<Uint8*>(
+            SDL_LoadFile_RW(source, &encodedSize, 1)
+        );
+        if (!encoded)
+        {
+            std::printf(
+                "Pulse Audio: Could not read MP3: %s\n",
+                SDL_GetError()
+            );
+            return false;
+        }
+
+        if (encodedSize != static_cast<size_t>(encodedLength))
+        {
+            std::printf("Pulse Audio: MP3 file changed while being read.\n");
+            SDL_free(encoded);
+            return false;
+        }
+
+        constexpr size_t MAX_DECODED_BYTES = 256 * 1024 * 1024;
+        mp3dec_t decoder{};
+        mp3dec_init(&decoder);
+
+        std::vector<mp3d_sample_t> decodedSamples;
+        mp3d_sample_t frameSamples[MINIMP3_MAX_SAMPLES_PER_FRAME];
+        int outputChannels = 0;
+        int outputFrequency = 0;
+        size_t offset = 0;
+        bool decodeFailed = false;
+
+        while (offset < encodedSize)
+        {
+            mp3dec_frame_info_t frameInfo{};
+            const int available = static_cast<int>(encodedSize - offset);
+            const int samplesPerChannel = mp3dec_decode_frame(
+                &decoder,
+                encoded + offset,
+                available,
+                frameSamples,
+                &frameInfo
+            );
+
+            if (frameInfo.frame_bytes <= 0 ||
+                frameInfo.frame_bytes > available)
+            {
+                break;
+            }
+            offset += static_cast<size_t>(frameInfo.frame_bytes);
+
+            if (samplesPerChannel <= 0)
+                continue;
+
+            if (frameInfo.layer != 3 ||
+                (frameInfo.channels != 1 && frameInfo.channels != 2) ||
+                frameInfo.hz <= 0)
+            {
+                std::printf("Pulse Audio: MP3 stream has invalid frame data.\n");
+                decodeFailed = true;
+                break;
+            }
+
+            if (outputChannels == 0)
+            {
+                outputChannels = frameInfo.channels;
+                outputFrequency = frameInfo.hz;
+            }
+            else if (frameInfo.channels != outputChannels ||
+                     frameInfo.hz != outputFrequency)
+            {
+                std::printf(
+                    "Pulse Audio: MP3 changes format mid-track; not supported.\n"
+                );
+                decodeFailed = true;
+                break;
+            }
+
+            const size_t sampleCount =
+                static_cast<size_t>(samplesPerChannel) * outputChannels;
+            const size_t currentBytes =
+                decodedSamples.size() * sizeof(mp3d_sample_t);
+            const size_t frameBytes = sampleCount * sizeof(mp3d_sample_t);
+            if (frameBytes > MAX_DECODED_BYTES - currentBytes)
+            {
+                std::printf("Pulse Audio: Decoded MP3 exceeds memory limit.\n");
+                decodeFailed = true;
+                break;
+            }
+
+            try
+            {
+                decodedSamples.insert(
+                    decodedSamples.end(),
+                    frameSamples,
+                    frameSamples + sampleCount
+                );
+            }
+            catch (const std::bad_alloc&)
+            {
+                std::printf("Pulse Audio: Not enough memory to decode MP3.\n");
+                decodeFailed = true;
+                break;
+            }
+        }
+
+        SDL_free(encoded);
+
+        if (decodeFailed || decodedSamples.empty())
+        {
+            if (decodedSamples.empty() && !decodeFailed)
+                std::printf("Pulse Audio: No valid MP3 audio frames found.\n");
+            return false;
+        }
+
+        SDL_AudioSpec sourceSpec{};
+        sourceSpec.freq = outputFrequency;
+        sourceSpec.format = AUDIO_S16SYS;
+        sourceSpec.channels = static_cast<Uint8>(outputChannels);
+        sourceSpec.samples = 4096;
+
+        const size_t decodedBytes =
+            decodedSamples.size() * sizeof(mp3d_sample_t);
+        if (decodedBytes > std::numeric_limits<Uint32>::max())
+        {
+            std::printf("Pulse Audio: Decoded MP3 is too large.\n");
+            return false;
+        }
+
+        const bool loaded = LoadPcm(
+            sourceSpec,
+            reinterpret_cast<const Uint8*>(decodedSamples.data()),
+            static_cast<Uint32>(decodedBytes)
+        );
+        if (loaded)
+        {
+            std::printf(
+                "Pulse Audio: Loaded %s (%.2f seconds)\n",
+                path,
+                GetDurationSeconds()
+            );
+        }
+        return loaded;
+    }
+
+    bool MusicPlayer::LoadAudio(const char* path)
+    {
+        if (!path)
+            return false;
+
+        const char* extension = std::strrchr(path, '.');
+        const char* slash = std::strrchr(path, '/');
+        const char* backslash = std::strrchr(path, '\\');
+        if (backslash && (!slash || backslash > slash))
+            slash = backslash;
+
+        if (!extension || (slash && extension < slash))
+        {
+            std::printf("Pulse Audio: Audio file has no supported extension.\n");
+            return false;
+        }
+
+        std::string suffix(extension);
+        std::transform(
+            suffix.begin(),
+            suffix.end(),
+            suffix.begin(),
+            [](unsigned char character)
+            {
+                return static_cast<char>(std::tolower(character));
+            }
+        );
+
+        if (suffix == ".wav")
+            return LoadWav(path);
+        if (suffix == ".mp3")
+            return LoadMp3(path);
+
+        std::printf(
+            "Pulse Audio: Unsupported audio format: %s\n",
+            suffix.c_str()
+        );
+        return false;
+    }
+
+    bool MusicPlayer::LoadPcm(
+        const SDL_AudioSpec& sourceSpec,
+        const Uint8* sourceBuffer,
+        Uint32 sourceLength
+    )
+    {
+        if (!sourceBuffer || sourceLength == 0 ||
+            sourceSpec.freq <= 0 || sourceSpec.channels == 0)
+        {
+            std::printf("Pulse Audio: Decoded audio data is invalid.\n");
+            return false;
+        }
+
         SDL_AudioSpec desiredSpec = sourceSpec;
         desiredSpec.callback = AudioCallback;
         desiredSpec.userdata = this;
+        SDL_AudioSpec newObtainedSpec{};
 
         SDL_AudioDeviceID newDevice = SDL_OpenAudioDevice(
             nullptr,
             0,
             &desiredSpec,
-            &obtainedSpec_,
+            &newObtainedSpec,
             SDL_AUDIO_ALLOW_FREQUENCY_CHANGE |
             SDL_AUDIO_ALLOW_FORMAT_CHANGE |
             SDL_AUDIO_ALLOW_CHANNELS_CHANGE
@@ -92,20 +337,18 @@ namespace Pulse
                 SDL_GetError()
             );
 
-            SDL_FreeWAV(sourceBuffer);
             return false;
         }
 
         SDL_AudioCVT converter{};
-
         const int conversionNeeded = SDL_BuildAudioCVT(
             &converter,
             sourceSpec.format,
             sourceSpec.channels,
             sourceSpec.freq,
-            obtainedSpec_.format,
-            obtainedSpec_.channels,
-            obtainedSpec_.freq
+            newObtainedSpec.format,
+            newObtainedSpec.channels,
+            newObtainedSpec.freq
         );
 
         if (conversionNeeded < 0)
@@ -114,9 +357,7 @@ namespace Pulse
                 "Pulse Audio: Audio conversion setup failed: %s\n",
                 SDL_GetError()
             );
-
             SDL_CloseAudioDevice(newDevice);
-            SDL_FreeWAV(sourceBuffer);
             return false;
         }
 
@@ -130,65 +371,55 @@ namespace Pulse
             {
                 std::printf("Pulse Audio: Could not allocate PCM buffer.\n");
                 SDL_CloseAudioDevice(newDevice);
-                SDL_FreeWAV(sourceBuffer);
                 return false;
             }
             std::memcpy(finalBuffer, sourceBuffer, sourceLength);
         }
         else
         {
-            if (sourceLength > static_cast<Uint32>(std::numeric_limits<int>::max()))
+            if (sourceLength >
+                static_cast<Uint32>(std::numeric_limits<int>::max()))
             {
-                std::printf("Pulse Audio: WAV is too large to convert.\n");
+                std::printf("Pulse Audio: Audio is too large to convert.\n");
                 SDL_CloseAudioDevice(newDevice);
-                SDL_FreeWAV(sourceBuffer);
                 return false;
             }
 
             converter.len = static_cast<int>(sourceLength);
-
             if (converter.len_mult <= 0 ||
-                converter.len > std::numeric_limits<int>::max() / converter.len_mult)
+                converter.len >
+                    std::numeric_limits<int>::max() / converter.len_mult)
             {
                 std::printf("Pulse Audio: Invalid audio conversion size.\n");
                 SDL_CloseAudioDevice(newDevice);
-                SDL_FreeWAV(sourceBuffer);
                 return false;
             }
 
-            const int capacity =
-                converter.len * converter.len_mult;
-
+            const int capacity = converter.len * converter.len_mult;
             Uint8* conversionBuffer =
                 static_cast<Uint8*>(SDL_malloc(capacity));
-
             if (!conversionBuffer)
             {
-                std::printf("Pulse Audio: Could not allocate conversion buffer.\n");
+                std::printf(
+                    "Pulse Audio: Could not allocate conversion buffer.\n"
+                );
                 SDL_CloseAudioDevice(newDevice);
-                SDL_FreeWAV(sourceBuffer);
                 return false;
             }
 
-            std::memcpy(
-                conversionBuffer,
-                sourceBuffer,
-                sourceLength
-            );
-
+            std::memcpy(conversionBuffer, sourceBuffer, sourceLength);
             converter.buf = conversionBuffer;
 
-            if (SDL_ConvertAudio(&converter) < 0)
+            if (SDL_ConvertAudio(&converter) < 0 ||
+                converter.len_cvt <= 0 ||
+                converter.len_cvt > capacity)
             {
                 std::printf(
                     "Pulse Audio: Conversion failed: %s\n",
                     SDL_GetError()
                 );
-
                 SDL_free(conversionBuffer);
                 SDL_CloseAudioDevice(newDevice);
-                SDL_FreeWAV(sourceBuffer);
-
                 return false;
             }
 
@@ -196,23 +427,27 @@ namespace Pulse
             finalLength = static_cast<Uint32>(converter.len_cvt);
         }
 
-        SDL_FreeWAV(sourceBuffer);
+        const Uint32 frameSize =
+            SDL_AUDIO_BITSIZE(newObtainedSpec.format) / 8 *
+            newObtainedSpec.channels;
+        if (frameSize == 0 || finalLength % frameSize != 0)
+        {
+            std::printf("Pulse Audio: Converted PCM is not frame-aligned.\n");
+            SDL_free(finalBuffer);
+            SDL_CloseAudioDevice(newDevice);
+            return false;
+        }
 
         ClearTrack();
 
         device_ = newDevice;
         audioBuffer_ = finalBuffer;
         audioLength_ = finalLength;
+        obtainedSpec_ = newObtainedSpec;
         audioPosition_.store(0);
         playing_.store(false);
 
         SDL_PauseAudioDevice(device_, 1);
-
-        std::printf(
-            "Pulse Audio: Loaded %s (%.2f seconds)\n",
-            path,
-            GetDurationSeconds()
-        );
 
         return true;
     }

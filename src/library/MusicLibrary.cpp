@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <set>
 #include <system_error>
@@ -17,6 +18,9 @@ namespace Pulse
 {
     namespace
     {
+#ifdef PULSE_DESKTOP
+        namespace fs = std::filesystem;
+
         std::string Lowercase(std::string value)
         {
             std::transform(
@@ -30,6 +34,230 @@ namespace Pulse
             );
             return value;
         }
+
+        bool IsArtworkFile(const fs::path& path)
+        {
+            const std::string extension = Lowercase(path.extension().string());
+            return extension == ".png" || extension == ".jpg" ||
+                   extension == ".jpeg" || extension == ".webp" ||
+                   extension == ".bmp";
+        }
+
+        fs::path FindArtworkInDirectory(
+            const fs::path& directory,
+            const std::vector<std::string>& names
+        )
+        {
+            std::error_code error;
+            if (!fs::is_directory(directory, error))
+                return {};
+
+            std::vector<fs::path> images;
+            fs::directory_iterator iterator(
+                directory,
+                fs::directory_options::skip_permission_denied,
+                error
+            );
+            const fs::directory_iterator end;
+
+            while (iterator != end)
+            {
+                if (error)
+                {
+                    std::printf(
+                        "Pulse Library: Artwork scan warning in %s: %s\n",
+                        directory.string().c_str(),
+                        error.message().c_str()
+                    );
+                    error.clear();
+                    break;
+                }
+
+                if (iterator->is_regular_file(error) &&
+                    !error &&
+                    IsArtworkFile(iterator->path()))
+                {
+                    images.push_back(iterator->path());
+                }
+                error.clear();
+
+                iterator.increment(error);
+            }
+
+            std::sort(images.begin(), images.end());
+            for (const std::string& name : names)
+            {
+                const std::string key = Lowercase(name);
+                for (const fs::path& image : images)
+                {
+                    if (Lowercase(image.stem().string()) == key)
+                        return image;
+                }
+            }
+            return {};
+        }
+
+        std::string CacheArtwork(const fs::path& source)
+        {
+            constexpr std::uintmax_t MAX_ARTWORK_BYTES = 20 * 1024 * 1024;
+            std::error_code error;
+            const std::uintmax_t size = fs::file_size(source, error);
+            if (error)
+            {
+                std::printf(
+                    "Pulse Library: Could not inspect artwork %s: %s\n",
+                    source.string().c_str(),
+                    error.message().c_str()
+                );
+                return {};
+            }
+
+            if (size == 0 || size > MAX_ARTWORK_BYTES)
+            {
+                std::printf(
+                    "Pulse Library: Skipping artwork with unsupported size: %s\n",
+                    source.string().c_str()
+                );
+                return {};
+            }
+
+            const fs::path canonicalSource =
+                fs::weakly_canonical(source, error);
+            if (error)
+            {
+                std::printf(
+                    "Pulse Library: Could not resolve artwork path %s: %s\n",
+                    source.string().c_str(),
+                    error.message().c_str()
+                );
+                return {};
+            }
+
+            const std::string sourcePath = canonicalSource.string();
+            std::uint64_t hash = 14695981039346656037ULL;
+            for (unsigned char byte : sourcePath)
+            {
+                hash ^= byte;
+                hash *= 1099511628211ULL;
+            }
+
+            char cacheName[32];
+            std::snprintf(
+                cacheName,
+                sizeof(cacheName),
+                "%016llx",
+                static_cast<unsigned long long>(hash)
+            );
+
+            const fs::path cacheDirectory("assets/images/cache");
+            fs::create_directories(cacheDirectory, error);
+            if (error)
+            {
+                std::printf(
+                    "Pulse Library: Could not create artwork cache: %s\n",
+                    error.message().c_str()
+                );
+                return {};
+            }
+
+            const fs::path destination =
+                cacheDirectory / (std::string(cacheName) +
+                                  Lowercase(source.extension().string()));
+            bool copyNeeded = !fs::exists(destination, error);
+            if (error)
+            {
+                std::printf(
+                    "Pulse Library: Could not inspect artwork cache: %s\n",
+                    error.message().c_str()
+                );
+                return {};
+            }
+            error.clear();
+
+            if (!copyNeeded)
+            {
+                const std::uintmax_t cachedSize =
+                    fs::file_size(destination, error);
+                if (error)
+                {
+                    std::printf(
+                        "Pulse Library: Could not inspect cached artwork: %s\n",
+                        error.message().c_str()
+                    );
+                    return {};
+                }
+
+                copyNeeded = size != cachedSize;
+                const auto sourceTime = fs::last_write_time(source, error);
+                if (error)
+                {
+                    std::printf(
+                        "Pulse Library: Could not read artwork timestamp: %s\n",
+                        error.message().c_str()
+                    );
+                    return {};
+                }
+
+                const auto cachedTime = fs::last_write_time(destination, error);
+                if (error)
+                {
+                    std::printf(
+                        "Pulse Library: Could not read cached artwork timestamp: %s\n",
+                        error.message().c_str()
+                    );
+                    return {};
+                }
+                copyNeeded = copyNeeded || sourceTime > cachedTime;
+            }
+
+            if (copyNeeded)
+            {
+                fs::copy_file(
+                    source,
+                    destination,
+                    fs::copy_options::overwrite_existing,
+                    error
+                );
+                if (error)
+                {
+                    std::printf(
+                        "Pulse Library: Could not cache artwork %s: %s\n",
+                        source.string().c_str(),
+                        error.message().c_str()
+                    );
+                    return {};
+                }
+            }
+
+            return destination.string();
+        }
+
+        std::string FindAndCacheArtwork(const fs::path& audioPath)
+        {
+            const std::string trackName = audioPath.stem().string();
+            const std::string folderName =
+                audioPath.parent_path().filename().string();
+
+            const std::vector<std::string> localNames = {
+                trackName, "cover", "folder", "front", "album",
+                "album-art", "albumart", folderName
+            };
+            fs::path artwork = FindArtworkInDirectory(
+                audioPath.parent_path(),
+                localNames
+            );
+
+            if (artwork.empty())
+            {
+                artwork = FindArtworkInDirectory(
+                    "assets/images",
+                    { trackName, folderName }
+                );
+            }
+
+            return artwork.empty() ? std::string() : CacheArtwork(artwork);
+        }
+#endif
     }
 
     MusicLibrary::~MusicLibrary()
@@ -64,8 +292,9 @@ namespace Pulse
         (void)roots;
         std::vector<Track> bundledTracks{
             {
-            "/app0/assets/audio/test.wav",
-            "Test Tone"
+                "/app0/assets/audio/test.wav",
+                "Test Tone",
+                ""
             }
         };
         std::atomic_store(
@@ -158,7 +387,9 @@ namespace Pulse
                 {
                     const fs::path path = entry.path();
 
-                    if (Lowercase(path.extension().string()) == ".wav")
+                    const std::string extension =
+                        Lowercase(path.extension().string());
+                    if (extension == ".wav" || extension == ".mp3")
                     {
                         std::error_code canonicalError;
                         const fs::path canonicalPath =
@@ -168,9 +399,20 @@ namespace Pulse
 
                         if (seenPaths.insert(storedPath).second)
                         {
+                            const std::string artworkPath =
+                                FindAndCacheArtwork(path);
+                            if (!artworkPath.empty())
+                            {
+                                std::printf(
+                                    "Pulse Library: Cached artwork for %s.\n",
+                                    path.stem().string().c_str()
+                                );
+                            }
+
                             foundTracks.push_back({
                                 storedPath,
-                                path.stem().string()
+                                path.stem().string(),
+                                artworkPath
                             });
                         }
                     }
@@ -224,7 +466,7 @@ namespace Pulse
             )
         );
         std::printf(
-            "Pulse Library: Found %zu WAV track(s).\n",
+            "Pulse Library: Found %zu audio track(s).\n",
             GetTracks()->size()
         );
         scanning_.store(false);

@@ -17,6 +17,8 @@ namespace Pulse
 
         bool Initialize();
         bool LoadWav(const char* path);
+        bool LoadMp3(const char* path);
+        bool LoadAudio(const char* path);
 
         void Play();
         void Pause();
@@ -36,6 +38,11 @@ namespace Pulse
         );
 
         void ClearTrack();
+        bool LoadPcm(
+            const SDL_AudioSpec& sourceSpec,
+            const Uint8* sourceBuffer,
+            Uint32 sourceLength
+        );
 
         SDL_AudioDeviceID device_;
 

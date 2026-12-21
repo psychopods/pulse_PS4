@@ -6,9 +6,10 @@
 **Development host:** Fedora Linux\
 **Toolchain:** OpenOrbis PS4 Toolchain\
 **Status:** Active implementation. The SDL2 interface, initial
-navigation, WAV playback, and Fedora desktop WAV discovery/selection are
-implemented. Desktop builds and the OpenOrbis build have compiled; actual
-PS4 audio and controller behavior still require hardware testing.
+navigation, WAV/MP3 playback, Fedora desktop music discovery/selection,
+and local cover-art matching/caching are implemented. Desktop builds and
+the OpenOrbis build have compiled; actual PS4 audio and controller
+behavior still require hardware testing.
 
 ------------------------------------------------------------------------
 
@@ -599,13 +600,13 @@ concrete need.
 
 ## 8. Audio engine implementation
 
-### WAV playback milestone
+### WAV and MP3 playback
 
 The WAV playback path has been implemented using SDL2 audio and verified
-in the Fedora desktop preview. The OpenOrbis target compiles, but its
-audio-device behavior still needs verification on PS4 hardware.
-WAV is the first supported format to prove the audio pipeline; it is not
-the final format commitment.
+in the Fedora desktop preview. MP3 decoding uses the bundled minimp3
+decoder and outputs PCM through the existing SDL2 audio path. The
+OpenOrbis target compiles, but audio behavior and MP3 decoding still need
+verification on PS4 hardware.
 
 The proposed module paths are:
 
@@ -630,6 +631,8 @@ namespace Pulse
 
         bool Initialize();
         bool LoadWav(const char* path);
+        bool LoadMp3(const char* path);
+        bool LoadAudio(const char* path);
 
         void Play();
         void Pause();
@@ -654,8 +657,8 @@ and verify it. Do not assume it is complete.
 1.  Initialize SDL audio safely.
 2.  Open an SDL audio device using a well-defined desired/obtained audio
     specification.
-3.  Load a WAV file using SDL's WAV loading facilities if available in
-    the target SDL build.
+3.  Load WAV files using SDL's WAV loader and MP3 files with the bundled
+    minimp3 decoder.
 4.  Convert source PCM to the device's obtained format when required.
 5.  Maintain clear ownership of the PCM buffer.
 6.  Play, pause, stop, resume, and restart a completed track.
@@ -695,10 +698,11 @@ particular:
 
 Implement formats in stages:
 
-1.  WAV/PCM --- prove device, callback, controls, and progress.
-2.  MP3 --- add a decoder only after verifying a suitable PS4-compatible
-    library can be built and linked.
-3.  FLAC --- optional later.
+1.  WAV/PCM --- implemented; device/runtime behavior still needs PS4
+    hardware testing.
+2.  MP3 --- implemented with minimp3; PS4 runtime decoding remains
+    unverified.
+3.  FLAC --- optional future format.
 4.  Other formats --- only when there is a clear user need and
     compatible decoder.
 
@@ -742,7 +746,7 @@ Keep queue policy separate from low-level PCM output.
 
 ## 9. Music library and file discovery
 
-Desktop WAV discovery and track selection are implemented in
+Desktop WAV/MP3 discovery and track selection are implemented in
 `MusicLibrary`. Discovery runs on a worker thread and scans the bundled
 audio directory, the user's `~/Music` directory, and optional directories
 provided at launch. This does not yet implement PS4 library or USB
@@ -826,12 +830,20 @@ Extract, when available:
 -   Duration.
 -   Embedded artwork.
 
-Do not make metadata parsing a prerequisite for WAV playback. For WAV
+Do not make metadata parsing a prerequisite for WAV or MP3 playback. For
 files without metadata, use a sensible filename-derived title and an
 "Unknown Artist" fallback.
 
 ### Artwork
 
+-   The desktop library matches same-name images, common folder covers,
+    and exact track-name images in `assets/images/`.
+-   Matched desktop artwork is copied into `assets/images/cache/` and
+    displayed for the selected/playing track.
+-   This currently uses filename and folder-name matching, not embedded
+    metadata or an online artwork service.
+-   PS4 artwork caching remains pending a confirmed writable app-data
+    location; `/app0/assets/images/` is part of the read-only app bundle.
 -   Use SDL2_image if its codecs are present in the target build.
 -   Verify support for the actual image formats before relying on them.
 -   Cache decoded artwork textures.
@@ -1103,7 +1115,7 @@ engine.
 ### Milestone 4 --- Library discovery
 
 -   Scan supported music locations.
--   Identify WAV files initially.
+-   Identify supported WAV and MP3 files.
 -   Populate real track list.
 -   Show scan status and empty state.
 -   Handle unreadable files and removable storage.
@@ -1139,11 +1151,11 @@ without UI stalls.
 **Acceptance:** playlists survive app restart and missing files do not
 crash the app.
 
-### Milestone 8 --- MP3 and additional formats
+### Milestone 8 --- Additional audio formats
 
--   Choose a compatible decoder.
--   Build and link it for OpenOrbis.
--   Integrate decoder output with the audio engine.
+-   MP3 decoding is integrated through minimp3; OpenOrbis compilation
+    succeeds, but PS4 runtime playback still needs testing.
+-   FLAC/AAC support needs a separately verified compatible decoder.
 -   Test malformed and unsupported files.
 
 **Acceptance:** verified format playback on PS4. Do not claim support

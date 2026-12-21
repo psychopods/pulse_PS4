@@ -70,6 +70,15 @@ namespace Pulse
     IconSet icons;
     bool imageInitCalled = false;
 
+    struct ArtworkTexture
+    {
+        SDL_Texture* texture = nullptr;
+        int width = 0;
+        int height = 0;
+    };
+
+    ArtworkTexture currentArtwork;
+
     FontManager fontManager;
     TextRenderer textRenderer;
     Navigation navigation;
@@ -215,6 +224,95 @@ namespace Pulse
         SDL_SetTextureAlphaMod(texture, tint.a);
         SDL_Rect destination = { x, y, width, height };
         SDL_RenderCopy(renderer, texture, nullptr, &destination);
+    }
+
+    bool DrawArtwork(
+        const ArtworkTexture& artwork,
+        int x,
+        int y,
+        int width,
+        int height
+    )
+    {
+        if (!artwork.texture || artwork.width <= 0 || artwork.height <= 0)
+            return false;
+
+        SDL_Rect source = { 0, 0, artwork.width, artwork.height };
+        const double targetRatio =
+            static_cast<double>(width) / height;
+        const double sourceRatio =
+            static_cast<double>(artwork.width) / artwork.height;
+
+        if (sourceRatio > targetRatio)
+        {
+            source.w = static_cast<int>(artwork.height * targetRatio);
+            source.x = (artwork.width - source.w) / 2;
+        }
+        else
+        {
+            source.h = static_cast<int>(artwork.width / targetRatio);
+            source.y = (artwork.height - source.h) / 2;
+        }
+
+        SDL_Rect destination = { x, y, width, height };
+        SDL_RenderCopy(renderer, artwork.texture, &source, &destination);
+        return true;
+    }
+
+    void LoadCurrentArtwork(const Track& track)
+    {
+        if (currentArtwork.texture)
+        {
+            SDL_DestroyTexture(currentArtwork.texture);
+            currentArtwork = {};
+        }
+
+        if (track.artworkPath.empty())
+            return;
+
+        SDL_Surface* surface = IMG_Load(track.artworkPath.c_str());
+        if (!surface)
+        {
+            std::printf(
+                "Pulse: Could not load cached artwork %s: %s\n",
+                track.artworkPath.c_str(),
+                IMG_GetError()
+            );
+            return;
+        }
+
+        constexpr int MAX_ARTWORK_DIMENSION = 4096;
+        if (surface->w <= 0 || surface->h <= 0 ||
+            surface->w > MAX_ARTWORK_DIMENSION ||
+            surface->h > MAX_ARTWORK_DIMENSION)
+        {
+            std::printf(
+                "Pulse: Skipping artwork with unsupported dimensions: %s\n",
+                track.artworkPath.c_str()
+            );
+            SDL_FreeSurface(surface);
+            return;
+        }
+
+        currentArtwork.width = surface->w;
+        currentArtwork.height = surface->h;
+        currentArtwork.texture = SDL_CreateTextureFromSurface(renderer, surface);
+        SDL_FreeSurface(surface);
+        if (!currentArtwork.texture)
+        {
+            currentArtwork = {};
+            std::printf(
+                "Pulse: Could not create artwork texture %s: %s\n",
+                track.artworkPath.c_str(),
+                SDL_GetError()
+            );
+            return;
+        }
+
+        SDL_SetTextureBlendMode(
+            currentArtwork.texture,
+            SDL_BLENDMODE_BLEND
+        );
     }
 
     void DestroyIcons()
@@ -474,7 +572,8 @@ namespace Pulse
         }
 #endif
 
-        const int imageFlags = IMG_Init(IMG_INIT_PNG);
+        const int imageFlags =
+            IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG | IMG_INIT_WEBP);
         imageInitCalled = true;
         if ((imageFlags & IMG_INIT_PNG) != IMG_INIT_PNG)
         {
@@ -539,18 +638,19 @@ namespace Pulse
         const auto tracks = musicLibrary.GetTracks();
         if (index < 0 || index >= static_cast<int>(tracks->size()))
         {
-            playbackMessage = "No WAV tracks found";
+            playbackMessage = "No supported audio tracks found";
             return;
         }
 
-        if (!musicPlayer.LoadWav((*tracks)[index].path.c_str()))
+        if (!musicPlayer.LoadAudio((*tracks)[index].path.c_str()))
         {
-            playbackMessage = "Could not load selected WAV";
+            playbackMessage = "Could not load selected audio";
             return;
         }
 
         currentTrackIndex = index;
         selectedTrackIndex = index;
+        LoadCurrentArtwork((*tracks)[index]);
         playbackMessage.clear();
         musicPlayer.Play();
     }
@@ -688,14 +788,14 @@ namespace Pulse
         // Featured section
         FillRect(350, 155, 1515, 430, PANEL);
 
-        // Featured album artwork placeholder
-        FillRect(405, 205, 330, 330, PURPLE_DARK);
-        FillRect(430, 230, 280, 280, PURPLE);
-
-        // Artwork inner detail
-        FillRect(470, 270, 200, 200, PURPLE_DARK);
-        FillRect(510, 310, 120, 120, PURPLE);
-        DrawMusicNote(543, 335, 65, WHITE);
+        if (!DrawArtwork(currentArtwork, 405, 205, 330, 330))
+        {
+            FillRect(405, 205, 330, 330, PURPLE_DARK);
+            FillRect(430, 230, 280, 280, PURPLE);
+            FillRect(470, 270, 200, 200, PURPLE_DARK);
+            FillRect(510, 310, 120, 120, PURPLE);
+            DrawMusicNote(543, 335, 65, WHITE);
+        }
 
         // Featured content
         textRenderer.DrawText(
@@ -714,7 +814,7 @@ namespace Pulse
         );
 
         textRenderer.DrawText(
-            "Browse and play WAV music from your device.", 790, 390,
+            "Browse and play WAV or MP3 music from your device.", 790, 390,
             FontRole::Body, 17,
             SDL_Color{175, 177, 192, 255}
         );
@@ -741,14 +841,19 @@ namespace Pulse
 
             FillRect(x, 700, 245, 155, PANEL);
 
-            FillRect(
-                x + 15,
-                715,
-                110,
-                110,
-                i % 2 == 0 ? PURPLE_DARK : PANEL_LIGHT
-            );
-            DrawMusicNote(x + 48, 741, 42, WHITE);
+            if (i == currentTrackIndex && currentArtwork.texture)
+                DrawArtwork(currentArtwork, x + 15, 715, 110, 110);
+            else
+            {
+                FillRect(
+                    x + 15,
+                    715,
+                    110,
+                    110,
+                    i % 2 == 0 ? PURPLE_DARK : PANEL_LIGHT
+                );
+                DrawMusicNote(x + 48, 741, 42, WHITE);
+            }
 
             textRenderer.DrawText(
                 (*tracks)[i].title.c_str(), x + 140, 735, FontRole::Body, 14,
@@ -756,7 +861,7 @@ namespace Pulse
             );
 
             textRenderer.DrawText(
-                "WAV AUDIO", x + 140, 761, FontRole::Body, 11,
+                "LOCAL AUDIO", x + 140, 761, FontRole::Body, 11,
                 SDL_Color{135, 137, 155, 255}
             );
         }
@@ -771,7 +876,7 @@ namespace Pulse
         else if (tracks->empty())
         {
             textRenderer.DrawText(
-                "No WAV files found. Add music to your Music folder.",
+                "No WAV or MP3 files found. Add music to your Music folder.",
                 350, 700, FontRole::Body, 15,
                 SDL_Color{135, 137, 155, 255}
             );
@@ -792,7 +897,8 @@ namespace Pulse
             );
 
             textRenderer.DrawText(
-                "Select a WAV track and press Enter or click to play.", 350, 125,
+                "Select a WAV or MP3 track and press Enter or click to play.",
+                350, 125,
                 FontRole::Body, 17,
                 SDL_Color{135, 137, 155, 255}
             );
@@ -802,7 +908,7 @@ namespace Pulse
             std::snprintf(
                 countText,
                 sizeof(countText),
-                "%zu WAV TRACK(S)",
+                "%zu AUDIO TRACK(S)",
                 tracks->size()
             );
             textRenderer.DrawText(
@@ -821,7 +927,7 @@ namespace Pulse
             else if (tracks->empty())
             {
                 textRenderer.DrawText(
-                    "No WAV files found. Place WAV audio in your Music folder.",
+                    "No WAV or MP3 files found. Place music in your Music folder.",
                     350, 225, FontRole::Body, 18,
                     SDL_Color{135, 137, 155, 255}
                 );
@@ -843,11 +949,16 @@ namespace Pulse
                 FillRect(350, y, 1480, 88, selected ? PANEL_LIGHT : PANEL);
                 if (selected)
                     FillRect(350, y, 5, 88, PURPLE);
-                FillRect(
-                    370, y + 14, 60, 60,
-                    current ? PURPLE_DARK : PANEL_LIGHT
-                );
-                DrawMusicNote(387, y + 28, 27, current ? WHITE : PURPLE);
+                if (current && currentArtwork.texture)
+                    DrawArtwork(currentArtwork, 370, y + 14, 60, 60);
+                else
+                {
+                    FillRect(
+                        370, y + 14, 60, 60,
+                        current ? PURPLE_DARK : PANEL_LIGHT
+                    );
+                    DrawMusicNote(387, y + 28, 27, current ? WHITE : PURPLE);
+                }
 
                 textRenderer.DrawText(
                     (*tracks)[index].title.c_str(), 455, y + 17,
@@ -857,7 +968,7 @@ namespace Pulse
 
                 textRenderer.DrawText(
                     current ? (musicPlayer.IsPlaying() ? "NOW PLAYING" : "PAUSED")
-                            : "LOCAL WAV",
+                            : "LOCAL AUDIO",
                     455, y + 47, FontRole::Body, 13,
                     SDL_Color{135, 137, 155, 255}
                 );
@@ -905,9 +1016,12 @@ namespace Pulse
         );
 
         // Track artwork
-        FillRect(35, 965, 80, 80, PURPLE_DARK);
-        FillRect(48, 978, 54, 54, PURPLE);
-        DrawMusicNote(60, 986, 35, WHITE);
+        if (!DrawArtwork(currentArtwork, 35, 965, 80, 80))
+        {
+            FillRect(35, 965, 80, 80, PURPLE_DARK);
+            FillRect(48, 978, 54, 54, PURPLE);
+            DrawMusicNote(60, 986, 35, WHITE);
+        }
 
         // Track information
         const bool isPlaying = musicPlayer.IsPlaying();
@@ -917,7 +1031,7 @@ namespace Pulse
         const auto tracks = musicLibrary.GetTracks();
         const char* title = "Nothing Playing";
         const char* subtitle = playbackMessage.empty()
-            ? "Choose a WAV from Your Library"
+            ? "Choose a track from Your Library"
             : playbackMessage.c_str();
 
         if (currentTrackIndex >= 0 &&
@@ -1036,6 +1150,11 @@ namespace Pulse
         navigation.Shutdown();
         textRenderer.Shutdown();
         fontManager.Shutdown();
+        if (currentArtwork.texture)
+        {
+            SDL_DestroyTexture(currentArtwork.texture);
+            currentArtwork = {};
+        }
         DestroyIcons();
 
         if (imageInitCalled)
