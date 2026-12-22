@@ -876,7 +876,11 @@ namespace Pulse
         else if (tracks->empty())
         {
             textRenderer.DrawText(
+#ifdef PULSE_DESKTOP
                 "No supported audio files found. Add music to your Music folder.",
+#else
+                "No supported audio files found. Add music to /data/music.",
+#endif
                 350, 700, FontRole::Body, 15,
                 SDL_Color{135, 137, 155, 255}
             );
@@ -927,7 +931,11 @@ namespace Pulse
             else if (tracks->empty())
             {
                 textRenderer.DrawText(
+#ifdef PULSE_DESKTOP
                     "No supported audio files found. Place music in your Music folder.",
+#else
+                    "No supported audio files found. Place music in /data/music.",
+#endif
                     350, 225, FontRole::Body, 18,
                     SDL_Color{135, 137, 155, 255}
                 );
@@ -1341,6 +1349,7 @@ int main(int argc, char* argv[])
     (void)argc;
     (void)argv;
     musicRoots.push_back("/app0/assets/audio");
+    musicRoots.push_back("/data/music");
 #endif
 
     if (!Pulse::Initialize(musicRoots))

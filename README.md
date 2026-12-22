@@ -26,8 +26,9 @@ Cover art is matched by track filename or common folder names such as
 `cover.png`,
 cached locally, and displayed for the playing track. Online artwork lookup
 and PS4 library/artwork caching are not implemented yet. The PS4 library
-scans packaged audio files, but all PS4 audio playback still needs hardware
-testing.
+scans packaged audio files and `/data/music/`; create that directory on the
+console and copy supported tracks there. PS4 audio playback still needs
+hardware testing.
 For local matching, place `Song.png` (or `.jpg`, `.jpeg`, `.webp`, or
 `.bmp`) beside `Song.wav`, or use a folder image named `cover`, `folder`,
 `front`, or `album`. Exact track-name images in `assets/images/` are also
@@ -85,7 +86,8 @@ homebrew package for a jailbroken PS4 with a compatible package installer.
 The package includes the audio and visual assets currently present under
 `assets/`, including audio filenames containing spaces. Add your M4A files to
 `assets/audio/` before building if you want them bundled for on-console
-playback.
+playback. The running app also scans `/data/music/` on the PS4, so tracks can
+be added there without rebuilding the package.
 On Fedora versions where the bundled OpenOrbis PkgTool cannot find
 OpenSSL 1.1, point `PKGTOOL_ENV` at a compatible library directory:
 
@@ -176,6 +178,7 @@ uses `/app0` paths for fonts, icons, and the test WAV:
 /app0/assets/fonts/DejaVuSans.ttf
 /app0/assets/icons/
 /app0/assets/audio/test.wav
+/data/music/       User music scanned at runtime
 ```
 
 ## Development metadata

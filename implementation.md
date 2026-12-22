@@ -752,8 +752,9 @@ Keep queue policy separate from low-level PCM output.
 Desktop WAV/MP3/M4A discovery and track selection are implemented in
 `MusicLibrary`. Discovery runs on a worker thread and scans the bundled
 audio directory, the user's `~/Music` directory, and optional directories
-provided at launch. This does not yet implement PS4 library or USB
-discovery; that requires platform-specific storage roots and testing.
+provided at launch. The PS4 library scans packaged audio under
+`/app0/assets/audio` and user audio under `/data/music`; USB storage discovery
+is not implemented.
 
 ### Requirements
 
