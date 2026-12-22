@@ -2,3 +2,8 @@ eboot.bin
 /build
 /assets/audio
 /assets/images/cache/
+/pkg.gp4
+/sce_sys/param.sfo
+/sce_sys/about/right.sprx
+/sce_module/
+/*.pkg

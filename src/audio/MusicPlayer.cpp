@@ -556,6 +556,8 @@ namespace Pulse
         PulseAvPlayerInitData initData{};
         initData.memory.allocate = AvPlayerAllocate;
         initData.memory.deallocate = AvPlayerDeallocate;
+        initData.memory.allocateTexture = AvPlayerAllocate;
+        initData.memory.deallocateTexture = AvPlayerDeallocate;
         initData.numOutputVideoFrameBuffers = 0;
         initData.basePriority = 700;
         PulseAvPlayerHandle player = sceAvPlayerInit(&initData);

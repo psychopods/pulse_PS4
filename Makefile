@@ -27,8 +27,11 @@ OBJS        := $(patsubst $(PROJDIR)/%.c,$(INTDIR)/%.o,$(CFILES)) \
                $(patsubst $(PROJDIR)/%.cpp,$(INTDIR)/%.o,$(CPPFILES))
 
 # Assets and modules
-ASSETS      := $(wildcard assets/**/*)
-LIBMODULES  := $(wildcard sce_module/*)
+ASSETS      := $(shell find assets -type f ! -name '.gitkeep' -print0 | python3 -c 'import sys; print(" ".join(path.decode().replace("\\", "\\\\").replace(" ", "\\ ") for path in sys.stdin.buffer.read().split(b"\0") if path))')
+LIBMODULES  := sce_module/libc.prx sce_module/libSceFios2.prx
+PKG_BASE_FILES := eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo \
+                  sce_sys/icon0.png $(LIBMODULES)
+PKGTOOL_ENV ?= DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 
 # Libraries
 LIBS        := -lc -lkernel -lc++ -lSceUserService -lSceVideoOut -lSceAudioOut -lScePad -lSceSysmodule -lSceAvPlayer -lSceFreeType -lSDL2 -lSDL2_image
@@ -96,9 +99,11 @@ $(shell mkdir -p $(INTDIR))
 # Build targets
 # ============================================================
 
-.PHONY: all clean dirs desktop run-desktop
+.PHONY: all clean dirs desktop run-desktop pkg
 
 all: $(CONTENT_ID).pkg
+
+pkg: $(CONTENT_ID).pkg
 
 dirs:
 	mkdir -p $(INTDIR)
@@ -148,28 +153,38 @@ eboot.bin: $(OELF)
 
 # Build package metadata
 sce_sys/param.sfo: Makefile
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_new $@
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ APP_TYPE --type Integer --maxsize 4 --value 1
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ APP_VER --type Utf8 --maxsize 8 --value '$(VERSION)'
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ ATTRIBUTE --type Integer --maxsize 4 --value 0
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ CATEGORY --type Utf8 --maxsize 4 --value 'gd'
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ CONTENT_ID --type Utf8 --maxsize 48 --value '$(CONTENT_ID)'
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ SYSTEM_VER --type Integer --maxsize 4 --value 0
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ TITLE --type Utf8 --maxsize 128 --value '$(TITLE)'
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ TITLE_ID --type Utf8 --maxsize 12 --value '$(TITLE_ID)'
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ VERSION --type Utf8 --maxsize 8 --value '$(VERSION)'
+	mkdir -p $(dir $@)
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_new $@
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ APP_TYPE --type Integer --maxsize 4 --value 1
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ APP_VER --type Utf8 --maxsize 8 --value '$(VERSION)'
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ ATTRIBUTE --type Integer --maxsize 4 --value 0
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ CATEGORY --type Utf8 --maxsize 4 --value 'gd'
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ CONTENT_ID --type Utf8 --maxsize 48 --value '$(CONTENT_ID)'
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ DOWNLOAD_DATA_SIZE --type Integer --maxsize 4 --value 0
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ SYSTEM_VER --type Integer --maxsize 4 --value 0
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ TITLE --type Utf8 --maxsize 128 --value '$(TITLE)'
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ TITLE_ID --type Utf8 --maxsize 12 --value '$(TITLE_ID)'
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core sfo_setentry $@ VERSION --type Utf8 --maxsize 8 --value '$(VERSION)'
+
+sce_sys/about/right.sprx:
+	mkdir -p $(dir $@)
+	cp $(TOOLCHAIN)/src/modules/right.sprx $@
+
+sce_module/%.prx:
+	mkdir -p $(dir $@)
+	cp $(TOOLCHAIN)/src/modules/$(@F) $@
 
 # Generate GP4
-pkg.gp4: eboot.bin sce_sys/about/right.sprx sce_sys/param.sfo sce_sys/icon0.png $(LIBMODULES) $(ASSETS)
+pkg.gp4: $(PKG_BASE_FILES) $(ASSETS) tools/patch_gp4_assets.py
 	$(TOOLCHAIN)/bin/$(CDIR)/create-gp4 \
 		-out $@ \
 		--content-id=$(CONTENT_ID) \
-		--files "$^"
+		--files "$(PKG_BASE_FILES)"
+	python3 tools/patch_gp4_assets.py "$@" assets
 
 # Build PKG
 $(CONTENT_ID).pkg: pkg.gp4
-	$(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core pkg_build $< .
+	$(PKGTOOL_ENV) $(TOOLCHAIN)/bin/$(CDIR)/PkgTool.Core pkg_build $< .
 
 # ============================================================
 # Cleanup
@@ -177,4 +192,6 @@ $(CONTENT_ID).pkg: pkg.gp4
 
 clean:
 	rm -rf $(BUILDDIR)
-	rm -f $(CONTENT_ID).pkg pkg.gp4 eboot.bin
+	rm -f $(CONTENT_ID).pkg pkg.gp4 eboot.bin sce_sys/param.sfo \
+		sce_sys/about/right.sprx sce_module/libc.prx \
+		sce_module/libSceFios2.prx

@@ -71,33 +71,45 @@ make run-desktop
 This builds `build/desktop/pulse` and runs it using assets from the
 `assets/` directory.
 
-### PS4 executable
+### PS4 package
 
 Set the OpenOrbis toolchain environment variable, then run:
 
 ```bash
 export OO_PS4_TOOLCHAIN=/path/to/PS4Toolchain
-make clean
-make eboot.bin
+make pkg
 ```
 
-The PS4 build produces:
+This produces `IV0000-BREW00083_00-HELLOWORLD000000.pkg`, an unsigned
+homebrew package for a jailbroken PS4 with a compatible package installer.
+The package includes the audio and visual assets currently present under
+`assets/`, including audio filenames containing spaces. Add your M4A files to
+`assets/audio/` before building if you want them bundled for on-console
+playback.
+On Fedora versions where the bundled OpenOrbis PkgTool cannot find
+OpenSSL 1.1, point `PKGTOOL_ENV` at a compatible library directory:
+
+```bash
+make pkg PKGTOOL_ENV='LD_LIBRARY_PATH=/path/to/openssl-1.1/lib64 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1'
+```
+
+The PS4 build also produces:
 
 - `build/pulse.elf`
 - `build/pulse.oelf`
 - `eboot.bin`
+- `pkg.gp4`
 
 Other build targets include:
 
 ```bash
 make        # build the default PS4 package target
 make all
+make eboot.bin
 make clean
 make desktop
 make run-desktop
 ```
-
-Package generation (`.pkg`) is not the primary development workflow.
 
 ## Controls
 

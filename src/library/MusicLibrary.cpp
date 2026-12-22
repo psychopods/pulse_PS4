@@ -12,7 +12,6 @@
 #include <filesystem>
 #else
 #include <dirent.h>
-#include <sys/stat.h>
 #endif
 
 namespace Pulse
@@ -292,12 +291,10 @@ namespace Pulse
                     continue;
 
                 const std::string entryPath = path + "/" + name;
-                struct stat entryInfo{};
-                if (lstat(entryPath.c_str(), &entryInfo) != 0)
-                    continue;
-
-                if (S_ISDIR(entryInfo.st_mode))
+                DIR* childDirectory = opendir(entryPath.c_str());
+                if (childDirectory)
                 {
+                    closedir(childDirectory);
                     ScanPackagedDirectory(
                         entryPath,
                         depth + 1,
@@ -306,9 +303,6 @@ namespace Pulse
                     );
                     continue;
                 }
-
-                if (!S_ISREG(entryInfo.st_mode))
-                    continue;
 
                 const std::size_t extensionOffset = name.find_last_of('.');
                 if (extensionOffset == std::string::npos)
