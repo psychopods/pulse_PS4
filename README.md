@@ -42,6 +42,13 @@ matched. The desktop scan copies matches into the ignored
 - OpenOrbis PS4 toolchain
 - `OO_PS4_TOOLCHAIN` set to the toolchain directory
 - LLVM/Clang and LLD available for the host platform
+- For Linux package creation, OpenOrbis PkgTool may require OpenSSL 1.1
+  (`libssl.so.1.1` and `libcrypto.so.1.1`). OpenSSL 3 or 4 libraries are
+  not ABI-compatible replacements.
+- To build a private OpenSSL 1.1 copy when the host does not provide one:
+  `gcc`, `make`, `perl`, `perl-FindBin`, `perl-File-Compare`, `curl`, and
+  `tar`. This copy is used only by PkgTool and does not replace system
+  OpenSSL.
 
 ### Linux desktop preview
 
@@ -74,26 +81,68 @@ This builds `build/desktop/pulse` and runs it using assets from the
 
 ### PS4 package
 
-Set the OpenOrbis toolchain environment variable, then run:
+From the project root, set the OpenOrbis toolchain path and build:
 
 ```bash
-export OO_PS4_TOOLCHAIN=/path/to/PS4Toolchain
-make pkg
+export OO_PS4_TOOLCHAIN="$HOME/.local/opt/OpenOrbis/OpenOrbis/PS4Toolchain"
+make pkg PKGTOOL_ENV='DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1'
 ```
 
 This produces `IV0000-BREW00083_00-HELLOWORLD000000.pkg`, an unsigned
 homebrew package for a jailbroken PS4 with a compatible package installer.
 The package includes the audio and visual assets currently present under
-`assets/`, including audio filenames containing spaces. Add your M4A files to
-`assets/audio/` before building if you want them bundled for on-console
-playback. The running app also scans `/data/music/` on the PS4, so tracks can
-be added there without rebuilding the package.
-On Fedora versions where the bundled OpenOrbis PkgTool cannot find
-OpenSSL 1.1, point `PKGTOOL_ENV` at a compatible library directory:
+`assets/`, including audio filenames containing spaces. Add music to
+`assets/audio/` before building to bundle it. The running app also scans
+`/data/music/` on the PS4, so tracks can be added there without rebuilding.
+
+On Linux, if PkgTool reports `No usable version of libssl was found`, it
+needs OpenSSL 1.1 shared libraries. If you already have them, point
+`PKGTOOL_ENV` at the directory containing `libssl.so.1.1` and
+`libcrypto.so.1.1`:
 
 ```bash
 make pkg PKGTOOL_ENV='LD_LIBRARY_PATH=/path/to/openssl-1.1/lib64 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1'
 ```
+
+Fedora releases that only provide newer OpenSSL versions can build a
+private OpenSSL 1.1 runtime for PkgTool. Install the build prerequisites:
+
+```bash
+sudo dnf install gcc make perl perl-FindBin perl-File-Compare curl tar
+```
+
+Download and verify the official OpenSSL 1.1.1w source archive:
+
+```bash
+mkdir -p "$HOME/.cache/pulse-build"
+curl -fL --retry 2 \
+  https://github.com/openssl/openssl/releases/download/OpenSSL_1_1_1w/openssl-1.1.1w.tar.gz \
+  -o "$HOME/.cache/pulse-build/openssl-1.1.1w.tar.gz"
+printf '%s  %s\n' \
+  'cf3098950cb4d853ad95c0841f1f9c6d3dc102dccfcacd521d93925208b76ac8' \
+  "$HOME/.cache/pulse-build/openssl-1.1.1w.tar.gz" | sha256sum --check
+tar -xzf "$HOME/.cache/pulse-build/openssl-1.1.1w.tar.gz" \
+  -C "$HOME/.cache/pulse-build"
+```
+
+OpenSSL 1.1.1w is end-of-life; build it under your home directory (not
+system-wide) and keep it only for local PkgTool use, then package Pulse:
+
+```bash
+(
+  cd "$HOME/.cache/pulse-build/openssl-1.1.1w"
+  ./config --prefix="$HOME/.local/opt/pulse-openssl-1.1.1w" shared no-tests
+  make -j2
+  make install_sw
+)
+
+export OO_PS4_TOOLCHAIN="$HOME/.local/opt/OpenOrbis/OpenOrbis/PS4Toolchain"
+make pkg PKGTOOL_ENV="LD_LIBRARY_PATH=$HOME/.local/opt/pulse-openssl-1.1.1w/lib DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1"
+```
+
+Use `make -B pkg` instead of `make pkg` to force a complete rebuild. Do not
+symlink OpenSSL 3 or 4 libraries to the `.so.1.1` names; their ABI is
+incompatible.
 
 The PS4 build also produces:
 
